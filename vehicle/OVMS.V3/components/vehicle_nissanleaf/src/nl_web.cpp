@@ -233,6 +233,10 @@ void OvmsVehicleNissanLeaf::WebCfgBattery(PageEntry_t& p, PageContext_t& c)
   std::string suffrange, suffrangecalc, suffsoc, rangedrop, socdrop, minrange, minsoc;
   //  chgnoteonly        Whether to control charging or not [0/1] (Default: 0)
   bool chgnoteonly;
+  bool peakhours = false;
+  const bool peak_charge_supported =
+    MyConfig.GetParamValueInt("xnl", "modelyear", DEFAULT_MODEL_YEAR) == PEAK_CHARGE_MODEL_YEAR &&
+    !MyConfig.GetParamValueBool("xnl", "ze1", false);
 
   if (c.method == "POST") {
     // process form submission:
@@ -244,6 +248,7 @@ void OvmsVehicleNissanLeaf::WebCfgBattery(PageEntry_t& p, PageContext_t& c)
     minrange          = c.getvar("minrange");
     minsoc            = c.getvar("minsoc");
     chgnoteonly       = (c.getvar("chgnoteonly") == "yes");
+    peakhours         = (c.getvar("peakhours") == "yes");
 
     // check:
     if (!suffrange.empty()) {
@@ -287,6 +292,8 @@ void OvmsVehicleNissanLeaf::WebCfgBattery(PageEntry_t& p, PageContext_t& c)
       MyConfig.SetParamValue("xnl", "minrange", minrange);
       MyConfig.SetParamValue("xnl", "minsoc", minsoc);
       MyConfig.SetParamValueBool("xnl", "autocharge", !chgnoteonly);
+      if (peak_charge_supported)
+        MyConfig.SetParamValueBool("xnl", "peakhours", peakhours);
 
       c.head(200);
       c.alert("success", "<p class=\"lead\">Nissan Leaf battery setup saved.</p>");
@@ -310,6 +317,7 @@ void OvmsVehicleNissanLeaf::WebCfgBattery(PageEntry_t& p, PageContext_t& c)
     minrange = MyConfig.GetParamValue("xnl", "minrange", "0");
     minsoc = MyConfig.GetParamValue("xnl", "minsoc", "0");
     chgnoteonly = !MyConfig.GetParamValueBool("xnl", "autocharge", true);
+    peakhours = MyConfig.GetParamValueBool("xnl", "peakhours", true);
     c.head(200);
   }
 
@@ -350,6 +358,12 @@ void OvmsVehicleNissanLeaf::WebCfgBattery(PageEntry_t& p, PageContext_t& c)
   c.input_checkbox("Notify only", "chgnoteonly", chgnoteonly,
     "<p>Select this if you only want to receive notification when the range or state of charge"
     " is outside your defined parameters. And don't want the charging to be stopped or started automatically.</p>");
+
+  if (peak_charge_supported)
+    c.input_checkbox("Pause charging during peak hours", "peakhours", peakhours,
+      "<p>Pause AC charging on weekdays from 5 to 9 p.m. in the OVMS time zone. "
+      "Start Charge in the app, or plug in, unplug, and plug in again within five seconds "
+      "to bypass the schedule and charge limits for this connection.</p>");
 
   c.fieldset_end();
   

@@ -49,6 +49,21 @@ BMS Cell Monitor            Allows to monitor individual battery cells in a conf
 Charge to Limit             Allows to automatically stop the charge when target SOC (state of charge) and/or range is reached. All parameters can be controlled through metrics or web user interface. Meanwhile Range and SOC can be controlled from the app as well, by adjusting fields 10 (SOC) and 11 (range) in feature section accessible through app settings.
 =========================== ==============
 
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Peak-hour charging (2015)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With model year 2015 selected and CAN writes enabled, OVMS pauses AC charging
+from 5:00 p.m. to 9:00 p.m. Monday through Friday. Set the OVMS time zone to your
+local time. At 9:00 p.m. OVMS resumes a charge it paused if the cable is still
+connected and automatic SOC and range limits allow charging.
+
+Select **Start Charge** in the OVMS app, or insert, remove, and reinsert the plug
+within five seconds, to bypass peak hours and the OVMS charge limits until
+unplugging or selecting **Stop Charge**. You can turn off the schedule in the
+Leaf battery settings or with ``config set xnl peakhours no``. OVMS forgets a
+pending resume or override when it restarts.
+
 ^^^^^^^
 Metrics
 ^^^^^^^

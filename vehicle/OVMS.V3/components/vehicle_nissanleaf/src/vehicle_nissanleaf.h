@@ -34,6 +34,7 @@
 
 #include <iostream>
 #include <algorithm>
+#include <atomic>
 #include "freertos/timers.h"
 #include "vehicle.h"
 #ifdef CONFIG_OVMS_COMP_WEBSERVER
@@ -43,8 +44,10 @@
 #include "ovms_mutex.h"
 #include "ovms_peripherals.h"
 #include "nl_types.h"
+#include "nl_charge_policy.h"
 
 #define DEFAULT_MODEL_YEAR 2012
+#define PEAK_CHARGE_MODEL_YEAR 2015
 #define DEFAULT_PIN_EV 1
 #define DEFAULT_CABINTEMP_OFFSET .0
 #define DEFAULT_SUFF_RANGE_CALC "ideal"
@@ -165,17 +168,26 @@ class OvmsVehicleNissanLeaf : public OvmsVehicle
     void Ticker10(uint32_t ticker) override;
     void HandleEnergy();
     void HandleCharging();
+    void HandleChargePolicy(int64_t now);
+    bool RequestLimitCharge(RemoteCommand command);
+    void CancelChargeCommand(RemoteCommand command, bool policy_only);
+    float ChargeTargetRange();
     void HandleChargeEstimation();
     void HandleExporting();
     void HandleRange();
     int  calcMinutesRemaining(float target, float charge_power_w);
     void SendCommand(RemoteCommand);
-    OvmsVehicle::vehicle_command_t RemoteCommandHandler(RemoteCommand command);
+    OvmsVehicle::vehicle_command_t RemoteCommandHandler(RemoteCommand command, bool policy = false);
     OvmsVehicle::vehicle_command_t CommandStartCharge() override;
     OvmsVehicle::vehicle_command_t CommandStopCharge() override;
     virtual int GetNotifyChargeStateDelay(const char* state);
-    RemoteCommand nl_remote_command; // command to send, see RemoteCommandTimer()
-    uint8_t nl_remote_command_ticker; // number remaining remote command frames to send
+    RemoteCommand nl_remote_command = START_CHARGING;
+    uint8_t nl_remote_command_ticker = 0;
+    OvmsRecMutex m_charge_command_lock;
+    LeafChargePolicy m_charge_policy;
+    bool m_policy_charge_command = false;
+    bool m_limit_charge_command = false;
+    bool m_policy_stop_active = false;
     void PollReply_Battery(const uint8_t *reply_data, uint16_t reply_len);
     void PollReply_QC(const uint8_t *reply_data, uint16_t reply_len);
     void PollReply_L0L1L2(const uint8_t *reply_data, uint16_t reply_len);
@@ -187,9 +199,9 @@ class OvmsVehicleNissanLeaf : public OvmsVehicle
     void ResetTripCounters();
     void UpdateTripCounters();
 
-    TimerHandle_t m_remoteCommandTimer;
+    TimerHandle_t m_remoteCommandTimer = nullptr;
     TimerHandle_t m_ccDisableTimer;
-    TimerHandle_t m_MITMstop;
+    TimerHandle_t m_MITMstop = nullptr;
     metric_unit_t m_odometer_units = Other;
     OvmsMetricInt *m_gids;
     OvmsMetricInt *m_max_gids;
@@ -247,15 +259,18 @@ class OvmsVehicleNissanLeaf : public OvmsVehicle
     int    cfg_ev_request_port = DEFAULT_PIN_EV;        // EGPIO port number for EV SYSTEM ACTIVATION REQUEST
     int    cfg_allowed_rangedrop;                       // Allowed drop of range after charging
     int    cfg_allowed_socdrop;                         // Allowed drop of SOC after charging
-    bool   cfg_enable_write;                            // Enable/disable can write (polling and commands
-    bool   cfg_enable_autocharge;                       // Enable/disable automatic charge control based on SOC or range
-    bool   cfg_ze1;                                     // Enable/disable ZE1 specific features
+    std::atomic<bool> cfg_enable_write {false};          // Enable/disable CAN writes
+    std::atomic<bool> cfg_enable_autocharge {false};     // Enable automatic SOC/range control
+    std::atomic<bool> cfg_ze1 {false};                   // Enable ZE1 specific features
+    std::atomic<bool> cfg_use_estimated_range {false};
+    std::atomic<bool> cfg_command_wakeup {true};
+    std::atomic<int> cfg_model_year {DEFAULT_MODEL_YEAR};
+    bool   cfg_peak_charge = false;
     bool   cfg_soh_newcar;                              // True if SOH is calculated from new car max ah, false if from BMS
-    string cfg_limit_range_calc;                        // What range calc to use for charge to range feature
     float  cfg_speed_divisor;                           // Divisor used for dividing raw speed value received from can1 0x284 msg
 
 
-    int         m_MITM = 0;
+    std::atomic<int> m_MITM {0};
     double      m_trip_odo;                             // trip distance estimated from speed
     uint32_t    m_trip_last_upd_time;                  // timestamp as of last trip counter update
     float       m_trip_last_upd_speed;                 // speed as of last trip counter update
