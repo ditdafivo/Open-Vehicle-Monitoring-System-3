@@ -169,6 +169,7 @@ class OvmsVehicleNissanLeaf : public OvmsVehicle
     void HandleEnergy();
     void HandleCharging();
     void HandleChargePolicy(int64_t now);
+    void UpdateChargePolicyMetrics();
     bool RequestLimitCharge(RemoteCommand command);
     void CancelChargeCommand(RemoteCommand command, bool policy_only);
     float ChargeTargetRange();
@@ -236,6 +237,8 @@ class OvmsVehicleNissanLeaf : public OvmsVehicle
     OvmsMetricString *m_charge_state_previous;
     OvmsMetricString *m_charge_user_notified;           // For sending autocharge notifications only after charge status has changed
     OvmsMetricString *m_charge_event_reason;
+    OvmsMetricString *m_charge_policy_override;
+    OvmsMetricString *m_charge_policy_hold;
     OvmsMetricFloat *m_soc_nominal;
     OvmsMetricInt *m_charge_count_qc;
     OvmsMetricInt *m_charge_count_l0l1l2;

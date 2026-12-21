@@ -64,6 +64,11 @@ unplugging or selecting **Stop Charge**. You can turn off the schedule in the
 Leaf battery settings or with ``config set xnl peakhours no``. OVMS forgets a
 pending resume or override when it restarts.
 
+The metrics ``xnl.v.c.policy.override`` and ``xnl.v.c.policy.hold`` report the
+current policy state. The override is ``inactive``, ``app_start``, or
+``double_plug``. The hold is ``none``, ``peak_hours`` (a scheduled resume is
+pending), or ``manual_stop`` (automatic restart is blocked for this connection).
+
 ^^^^^^^
 Metrics
 ^^^^^^^

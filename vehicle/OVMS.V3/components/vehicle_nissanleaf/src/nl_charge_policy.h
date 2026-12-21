@@ -8,6 +8,7 @@ class LeafChargePolicy
   {
   public:
     enum class Period { Unknown, Peak, OffPeak };
+    enum class Override { None, AppStart, DoublePlug };
     enum class Action { None, Stop, Wake, Start };
 
     static Period LocalPeriod(time_t now)
@@ -33,7 +34,11 @@ class LeafChargePolicy
         {
         const bool double_pump = m_first_insert >= 0 && now - m_first_insert <= OverrideWindow;
         m_first_insert = double_pump ? -1 : now;
-        m_override = double_pump || (m_manual_start_until && now <= m_manual_start_until);
+        m_override = Override::None;
+        if (double_pump)
+          m_override = Override::DoublePlug;
+        else if (m_manual_start_until && now <= m_manual_start_until)
+          m_override = Override::AppStart;
         m_manual_start_until = 0;
         if (double_pump)
           {
@@ -46,7 +51,7 @@ class LeafChargePolicy
         {
         cancel = m_connected;
         ClearSchedule();
-        m_override = false;
+        m_override = Override::None;
         m_manual_stop = false;
         m_manual_start_until = 0;
         m_start_requested = false;
@@ -76,7 +81,7 @@ class LeafChargePolicy
       ClearSchedule();
       m_manual_stop = false;
       m_start_requested = false;
-      m_override = m_connected;
+      m_override = m_connected ? Override::AppStart : Override::None;
       // A sleeping charger can report the current connection after the app wakes it.
       m_manual_start_until = Fresh(now) ? 0 : now + OverrideWindow;
       }
@@ -84,7 +89,7 @@ class LeafChargePolicy
     void ManualStop()
       {
       ClearSchedule();
-      m_override = false;
+      m_override = Override::None;
       m_first_insert = -1;
       m_manual_start_until = 0;
       m_start_requested = false;
@@ -100,12 +105,14 @@ class LeafChargePolicy
       m_start_attempts = 0;
       }
 
-    bool Overridden() const { return m_override; }
+    bool Overridden() const { return m_override != Override::None; }
+    Override OverrideSource() const { return m_override; }
+    bool ManuallyStopped() const { return m_manual_stop; }
     bool Connected() const { return m_connected; }
     bool HasHold() const { return m_hold; }
     bool BlocksLimitStart(bool enabled, Period period) const
       {
-      return m_manual_stop || (enabled && m_connected && !m_override && (period == Period::Peak || m_hold));
+      return m_manual_stop || (enabled && m_connected && !Overridden() && (period == Period::Peak || m_hold));
       }
 
     void StopRequested() { m_hold = true; }
@@ -114,7 +121,7 @@ class LeafChargePolicy
       {
       if (!m_connected || m_manual_stop)
         return Action::None;
-      if (enabled && !m_override && period == Period::Peak)
+      if (enabled && !Overridden() && period == Period::Peak)
         {
         if (m_charging && Fresh(now) && now >= m_next_stop)
           {
@@ -125,7 +132,7 @@ class LeafChargePolicy
         }
       if (!m_start_requested && !(m_hold && enabled && period == Period::OffPeak))
         return Action::None;
-      if (!m_override && !limits_allow_start)
+      if (!Overridden() && !limits_allow_start)
         {
         ClearSchedule();
         return Action::None;
@@ -160,7 +167,7 @@ class LeafChargePolicy
 
     bool m_connected = false;
     bool m_charging = false;
-    bool m_override = false;
+    Override m_override = Override::None;
     bool m_hold = false;
     bool m_manual_stop = false;
     bool m_start_requested = false;

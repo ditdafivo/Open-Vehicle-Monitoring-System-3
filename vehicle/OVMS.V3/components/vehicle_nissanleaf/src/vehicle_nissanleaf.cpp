@@ -205,6 +205,8 @@ OvmsVehicleNissanLeaf::OvmsVehicleNissanLeaf()
   m_charge_state_previous = MyMetrics.InitString("xnl.v.c.state.previous", SM_STALE_HIGH, 0);
   m_charge_user_notified = MyMetrics.InitString("xnl.v.c.event.notification", SM_STALE_HIGH, 0);
   m_charge_event_reason = MyMetrics.InitString("xnl.v.c.event.reason", SM_STALE_HIGH, 0);
+  m_charge_policy_override = MyMetrics.InitString("xnl.v.c.policy.override", SM_STALE_NONE, "");
+  m_charge_policy_hold = MyMetrics.InitString("xnl.v.c.policy.hold", SM_STALE_NONE, "");
   m_climate_auto = MyMetrics.InitBool("xnl.v.e.hvac.auto", SM_STALE_MIN, false);
   mt_pos_odometer_start   = MyMetrics.InitFloat("xnl.v.pos.odometer.start", SM_STALE_MID, 0, Kilometers);
   m_qc_relay_status = MyMetrics.InitFloat("xnl.v.c.relay.qc", SM_STALE_HIGH, 0);
@@ -378,6 +380,7 @@ void OvmsVehicleNissanLeaf::ConfigChanged(OvmsConfigParam* param)
       m_charge_policy.ClearSchedule();
       CancelChargeCommand(STOP_CHARGING, true);
       }
+    UpdateChargePolicyMetrics();
   }
   if (!can_write) PollSetState(POLLSTATE_OFF);
   }
@@ -2370,6 +2373,32 @@ float OvmsVehicleNissanLeaf::ChargeTargetRange()
   return metric->AsFloat(0, Kilometers);
   }
 
+// Called with the charge command lock held.
+void OvmsVehicleNissanLeaf::UpdateChargePolicyMetrics()
+  {
+  if (!cfg_enable_write || cfg_model_year != PEAK_CHARGE_MODEL_YEAR || cfg_ze1)
+    {
+    m_charge_policy_override->SetValue("");
+    m_charge_policy_hold->SetValue("");
+    return;
+    }
+
+  const char* source = "inactive";
+  switch (m_charge_policy.OverrideSource())
+    {
+    case LeafChargePolicy::Override::AppStart: source = "app_start"; break;
+    case LeafChargePolicy::Override::DoublePlug: source = "double_plug"; break;
+    case LeafChargePolicy::Override::None: break;
+    }
+  const char* hold = "none";
+  if (m_charge_policy.ManuallyStopped())
+    hold = "manual_stop";
+  else if (m_charge_policy.HasHold())
+    hold = "peak_hours";
+  m_charge_policy_override->SetValue(source);
+  m_charge_policy_hold->SetValue(hold);
+  }
+
 // The frame receiver and ticker both call this with the charge command lock held.
 void OvmsVehicleNissanLeaf::HandleChargePolicy(int64_t now)
   {
@@ -2414,6 +2443,7 @@ void OvmsVehicleNissanLeaf::HandleChargePolicy(int64_t now)
     case Action::None:
       break;
     }
+  UpdateChargePolicyMetrics();
   }
 
 bool OvmsVehicleNissanLeaf::RequestLimitCharge(RemoteCommand command)
@@ -2873,6 +2903,7 @@ OvmsVehicle::vehicle_command_t OvmsVehicleNissanLeaf::CommandStopCharge()
   if (result == Success)
     {
     m_charge_policy.ManualStop();
+    UpdateChargePolicyMetrics();
     // A pulse already in progress belongs to this explicit stop from now on.
     m_policy_stop_active = false;
     StandardMetrics.ms_v_charge_substate->SetValue("onrequest");
@@ -2890,6 +2921,7 @@ OvmsVehicle::vehicle_command_t OvmsVehicleNissanLeaf::CommandStartCharge()
     if (cfg_model_year == PEAK_CHARGE_MODEL_YEAR && !cfg_ze1)
       {
       m_charge_policy.ManualStart(esp_timer_get_time());
+      UpdateChargePolicyMetrics();
       CancelChargeCommand(STOP_CHARGING, false);
       m_charge_event_reason->SetValue("");
       }

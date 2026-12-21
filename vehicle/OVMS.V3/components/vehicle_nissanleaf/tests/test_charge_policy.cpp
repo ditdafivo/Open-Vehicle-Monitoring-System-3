@@ -5,6 +5,7 @@
 
 using Action = LeafChargePolicy::Action;
 using Period = LeafChargePolicy::Period;
+using Override = LeafChargePolicy::Override;
 
 constexpr int64_t Second = 1000000;
 
@@ -72,7 +73,11 @@ static void TestCanceledResume()
   assert(unplugged.Evaluate(60 * Second, true, Period::OffPeak, true) == Action::None);
   LeafChargePolicy stopped = paused;
   stopped.ManualStop();
+  assert(stopped.ManuallyStopped());
+  assert(!stopped.HasHold());
   assert(stopped.Evaluate(60 * Second, true, Period::OffPeak, true) == Action::None);
+  stopped.Observe(61 * Second, false, false, false);
+  assert(!stopped.ManuallyStopped());
   LeafChargePolicy full = paused;
   assert(full.Observe(2 * Second, true, false, true));
   assert(full.Evaluate(60 * Second, true, Period::OffPeak, true) == Action::None);
@@ -92,7 +97,7 @@ static void TestManualOverride()
   assert(policy.Evaluate(0, true, Period::Peak, true) == Action::Stop);
   policy.StopRequested();
   policy.ManualStart(Second);
-  assert(policy.Overridden());
+  assert(policy.OverrideSource() == Override::AppStart);
   assert(!policy.HasHold());
   assert(!policy.BlocksLimitStart(true, Period::Peak));
   assert(policy.Evaluate(Second, true, Period::Peak, false) == Action::None);
@@ -104,9 +109,12 @@ static void TestManualOverride()
   LeafChargePolicy asleep;
   asleep.ManualStart(0);
   asleep.Observe(Second, true, false, false);
-  assert(asleep.Overridden());
+  assert(asleep.OverrideSource() == Override::AppStart);
   asleep.ManualStop();
-  assert(!asleep.Overridden());
+  assert(asleep.OverrideSource() == Override::None);
+  assert(asleep.ManuallyStopped());
+  asleep.ManualStart(2 * Second);
+  assert(!asleep.ManuallyStopped());
 
   LeafChargePolicy unplugged;
   unplugged.Observe(0, false, false, false);
@@ -124,7 +132,7 @@ static void TestDoublePump()
   assert(!policy.Overridden()); // An open charging relay is not an unplug.
   assert(policy.Observe(2 * Second, false, false, false));
   assert(policy.Observe(5 * Second, true, false, false));
-  assert(policy.Overridden());
+  assert(policy.OverrideSource() == Override::DoublePlug);
   assert(policy.Evaluate(5 * Second, true, Period::Peak, false) == Action::None);
   assert(policy.Evaluate(6 * Second, true, Period::Peak, false) == Action::Start);
 
