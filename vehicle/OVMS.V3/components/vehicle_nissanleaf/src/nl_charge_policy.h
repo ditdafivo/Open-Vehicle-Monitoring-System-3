@@ -58,14 +58,14 @@ class LeafChargePolicy
         }
       if (full)
         {
-        cancel = cancel || m_hold || m_start_requested;
+        cancel = cancel || HasHold() || m_start_requested;
         ClearSchedule();
         m_start_requested = false;
         }
       if (charging)
         {
         m_start_requested = false;
-        if (m_start_attempts)
+        if (m_deferred_start || m_start_attempts)
           ClearSchedule(); // Charging has resumed.
         }
       m_connected = connected;
@@ -99,6 +99,7 @@ class LeafChargePolicy
     void ClearSchedule()
       {
       m_hold = false;
+      m_deferred_start = false;
       m_next_stop = 0;
       m_next_attempt = 0;
       m_wake_attempts = 0;
@@ -109,20 +110,30 @@ class LeafChargePolicy
     Override OverrideSource() const { return m_override; }
     bool ManuallyStopped() const { return m_manual_stop; }
     bool Connected() const { return m_connected; }
-    bool HasHold() const { return m_hold; }
+    bool HasHold() const { return m_hold || m_deferred_start; }
+    bool PausedCharging() const { return m_hold; }
+    bool HasDeferredStart() const { return m_deferred_start; }
     bool BlocksLimitStart(bool enabled, Period period) const
       {
-      return m_manual_stop || (enabled && m_connected && !Overridden() && (period == Period::Peak || m_hold));
+      return m_manual_stop || (enabled && m_connected && !Overridden() && (period == Period::Peak || HasHold()));
       }
 
-    void StopRequested() { m_hold = true; }
+    void StopRequested()
+      {
+      m_deferred_start = false;
+      m_hold = true;
+      }
 
-    Action Evaluate(int64_t now, bool enabled, Period period, bool limits_allow_start)
+    Action Evaluate(int64_t now, bool enabled, Period period, bool limits_allow_start, bool defer_waiting = false)
       {
       if (!m_connected || m_manual_stop)
         return Action::None;
       if (enabled && !Overridden() && period == Period::Peak)
         {
+        if (m_deferred_start && !limits_allow_start)
+          ClearSchedule();
+        if (defer_waiting && limits_allow_start && !m_charging && !HasHold())
+          m_deferred_start = true;
         if (m_charging && Fresh(now) && now >= m_next_stop)
           {
           m_next_stop = now + 3 * Second;
@@ -130,7 +141,7 @@ class LeafChargePolicy
           }
         return Action::None;
         }
-      if (!m_start_requested && !(m_hold && enabled && period == Period::OffPeak))
+      if (!m_start_requested && !(HasHold() && enabled && period == Period::OffPeak))
         return Action::None;
       if (!Overridden() && !limits_allow_start)
         {
@@ -169,6 +180,7 @@ class LeafChargePolicy
     bool m_charging = false;
     Override m_override = Override::None;
     bool m_hold = false;
+    bool m_deferred_start = false;
     bool m_manual_stop = false;
     bool m_start_requested = false;
     int64_t m_last_report = -1;

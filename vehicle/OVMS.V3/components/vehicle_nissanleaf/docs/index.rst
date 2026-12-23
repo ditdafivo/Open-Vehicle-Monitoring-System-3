@@ -58,6 +58,14 @@ from 5:00 p.m. to 9:00 p.m. Monday through Friday. Set the OVMS time zone to you
 local time. At 9:00 p.m. OVMS resumes a charge it paused if the cable is still
 connected and automatic SOC and range limits allow charging.
 
+Enable **Start waiting charges after peak hours** in the Leaf battery settings
+to also start a charge that the Leaf reported as plugged in and waiting during
+peak hours. This requires automatic charge control and respects the SOC and
+range targets. The setting is off by default because the Leaf also reports
+this state when a factory charge timer is waiting. Enable it only if OVMS
+should start charging in that case. The shell setting is
+``config set xnl peakhours.startwaiting yes``.
+
 Select **Start Charge** in the OVMS app, or insert, remove, and reinsert the plug
 within five seconds, to bypass peak hours and the OVMS charge limits until
 unplugging or selecting **Stop Charge**. You can turn off the schedule in the
@@ -66,8 +74,9 @@ pending resume or override when it restarts.
 
 The metrics ``xnl.v.c.policy.override`` and ``xnl.v.c.policy.hold`` report the
 current policy state. The override is ``inactive``, ``app_start``, or
-``double_plug``. The hold is ``none``, ``peak_hours`` (a scheduled resume is
-pending), or ``manual_stop`` (automatic restart is blocked for this connection).
+``double_plug``. The hold is ``none``, ``peak_hours`` (a scheduled start or
+resume is pending), or ``manual_stop`` (automatic restart is blocked for this
+connection).
 
 ^^^^^^^
 Metrics

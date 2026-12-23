@@ -351,22 +351,25 @@ void OvmsVehicleNissanLeaf::ConfigChanged(OvmsConfigParam* param)
   cfg_use_estimated_range   = MyConfig.GetParamValue("xnl", "suffrangecalc", DEFAULT_SUFF_RANGE_CALC) == "est";
   cfg_allowed_rangedrop     = MyConfig.GetParamValueInt("xnl", "rangedrop", DEFAULT_RANGEDROP);
   cfg_allowed_socdrop       = MyConfig.GetParamValueInt("xnl", "socdrop", DEFAULT_SOCDROP);
-  cfg_enable_autocharge     = MyConfig.GetParamValueBool("xnl", "autocharge", DEFAULT_AUTOCHARGE_ENABLED);
   cfg_speed_divisor         = MyConfig.GetParamValueFloat("xnl", "speeddivisor", DEFAULT_SPEED_DIVISOR);
 
 
   const int model_year = MyConfig.GetParamValueInt("xnl", "modelyear", DEFAULT_MODEL_YEAR);
   const bool can_write = MyConfig.GetParamValueBool("xnl", "canwrite", false);
+  const bool autocharge = MyConfig.GetParamValueBool("xnl", "autocharge", DEFAULT_AUTOCHARGE_ENABLED);
   const bool ze1 = MyConfig.GetParamValueBool("xnl", "ze1", false);
   const bool peak_charge = MyConfig.GetParamValueBool("xnl", "peakhours", model_year == PEAK_CHARGE_MODEL_YEAR);
+  const bool peak_start_waiting = MyConfig.GetParamValueBool("xnl", "peakhours.startwaiting", false);
   cfg_command_wakeup = MyConfig.GetParamValueBool("xnl", "command.wakeup", true);
   {
     OvmsRecMutexLock lock(&m_charge_command_lock);
     cfg_model_year = model_year;
     cfg_enable_write = can_write;
+    cfg_enable_autocharge = autocharge;
     cfg_ze1 = ze1;
     const bool schedule_disabled = cfg_peak_charge && !peak_charge;
     cfg_peak_charge = peak_charge;
+    cfg_peak_start_waiting = peak_start_waiting;
     if (!can_write || ze1 || model_year != PEAK_CHARGE_MODEL_YEAR)
       {
       m_charge_policy = LeafChargePolicy();
@@ -379,6 +382,11 @@ void OvmsVehicleNissanLeaf::ConfigChanged(OvmsConfigParam* param)
         CancelChargeCommand(START_CHARGING, true);
       m_charge_policy.ClearSchedule();
       CancelChargeCommand(STOP_CHARGING, true);
+      }
+    else if (m_charge_policy.HasDeferredStart() && (!cfg_peak_start_waiting || !cfg_enable_autocharge))
+      {
+      m_charge_policy.ClearSchedule();
+      CancelChargeCommand(START_CHARGING, true);
       }
     UpdateChargePolicyMetrics();
   }
@@ -1327,8 +1335,9 @@ void OvmsVehicleNissanLeaf::IncomingFrameCan1(CAN_frame_t* p_frame)
         const int64_t now = esp_timer_get_time();
         const bool charging = charger_status == 0x04 && ac_state &&
           StandardMetrics.ms_v_charge_voltage->AsFloat() > 0;
+        const bool ac_waiting = charger_status == 0x0c && ac_state && !qc_state && !vg_state;
         const bool connected = !qc_state && !vg_state &&
-          (charging || LeafChargePolicy::PlugConnected(d[4]));
+          (charging || (cfg_peak_start_waiting && ac_waiting) || LeafChargePolicy::PlugConnected(d[4]));
         const bool full = charger_status == 0x02 && StandardMetrics.ms_v_bat_soc->AsFloat() >= 100;
         if (connected && !m_charge_policy.Connected())
           m_charge_event_reason->SetValue("");
@@ -1339,7 +1348,7 @@ void OvmsVehicleNissanLeaf::IncomingFrameCan1(CAN_frame_t* p_frame)
           }
         if (!charging)
           CancelChargeCommand(STOP_CHARGING, true);
-        HandleChargePolicy(now);
+        HandleChargePolicy(now, ac_waiting);
         }
     }
       break;
@@ -2400,7 +2409,7 @@ void OvmsVehicleNissanLeaf::UpdateChargePolicyMetrics()
   }
 
 // The frame receiver and ticker both call this with the charge command lock held.
-void OvmsVehicleNissanLeaf::HandleChargePolicy(int64_t now)
+void OvmsVehicleNissanLeaf::HandleChargePolicy(int64_t now, bool ac_waiting)
   {
   if (!cfg_enable_write || cfg_model_year != PEAK_CHARGE_MODEL_YEAR || cfg_ze1)
     return;
@@ -2412,19 +2421,30 @@ void OvmsVehicleNissanLeaf::HandleChargePolicy(int64_t now)
   if (period == Period::Peak && !m_charge_policy.Overridden())
     {
     CancelChargeCommand(START_CHARGING, true);
-    if (m_charge_policy.HasHold() && !StandardMetrics.ms_v_charge_inprogress->AsBool())
+    if (m_charge_policy.PausedCharging() && !StandardMetrics.ms_v_charge_inprogress->AsBool())
       StandardMetrics.ms_v_charge_substate->SetValue("scheduledstop");
     }
 
   bool limits_allow_start = true;
-  if (m_charge_policy.HasHold() && period == Period::OffPeak && cfg_enable_autocharge)
+  const bool can_defer = cfg_peak_start_waiting && cfg_enable_autocharge &&
+    period == Period::Peak && ac_waiting;
+  if (can_defer || (m_charge_policy.HasHold() && period == Period::OffPeak && cfg_enable_autocharge))
     {
     const float soc_limit = StandardMetrics.ms_v_charge_limit_soc->AsFloat();
     const float range_limit = StandardMetrics.ms_v_charge_limit_range->AsFloat(0, Kilometers);
-    limits_allow_start = (soc_limit <= 0 || StandardMetrics.ms_v_bat_soc->AsFloat() < soc_limit) &&
-      (range_limit <= 0 || ChargeTargetRange() < range_limit);
+    const auto soc = StandardMetrics.ms_v_bat_soc;
+    const auto range = cfg_use_estimated_range ? StandardMetrics.ms_v_bat_range_est : StandardMetrics.ms_v_bat_range_ideal;
+    limits_allow_start = (soc_limit <= 0 || soc->AsFloat() < soc_limit) &&
+      (range_limit <= 0 || range->AsFloat(0, Kilometers) < range_limit);
+    if (can_defer || m_charge_policy.HasDeferredStart())
+      {
+      // Charger reports can go stale while the car sleeps. A deferred start
+      // still needs a known SOC and a known range if a range target is enabled.
+      limits_allow_start = limits_allow_start && soc->IsDefined() && soc->AsFloat() < 100 &&
+        (range_limit <= 0 || range->IsDefined());
+      }
     }
-  switch (m_charge_policy.Evaluate(now, cfg_peak_charge, period, limits_allow_start))
+  switch (m_charge_policy.Evaluate(now, cfg_peak_charge, period, limits_allow_start, can_defer))
     {
     case Action::Stop:
       if (RemoteCommandHandler(STOP_CHARGING, true) == Success)

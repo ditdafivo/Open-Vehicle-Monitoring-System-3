@@ -168,7 +168,7 @@ class OvmsVehicleNissanLeaf : public OvmsVehicle
     void Ticker10(uint32_t ticker) override;
     void HandleEnergy();
     void HandleCharging();
-    void HandleChargePolicy(int64_t now);
+    void HandleChargePolicy(int64_t now, bool ac_waiting = false);
     void UpdateChargePolicyMetrics();
     bool RequestLimitCharge(RemoteCommand command);
     void CancelChargeCommand(RemoteCommand command, bool policy_only);
@@ -269,6 +269,7 @@ class OvmsVehicleNissanLeaf : public OvmsVehicle
     std::atomic<bool> cfg_command_wakeup {true};
     std::atomic<int> cfg_model_year {DEFAULT_MODEL_YEAR};
     bool   cfg_peak_charge = false;
+    bool   cfg_peak_start_waiting = false;
     bool   cfg_soh_newcar;                              // True if SOH is calculated from new car max ah, false if from BMS
     float  cfg_speed_divisor;                           // Divisor used for dividing raw speed value received from can1 0x284 msg
 

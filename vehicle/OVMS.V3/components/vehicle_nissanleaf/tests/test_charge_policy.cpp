@@ -123,6 +123,85 @@ static void TestManualOverride()
   assert(!unplugged.Overridden());
   }
 
+static void TestDeferredStart()
+  {
+  LeafChargePolicy policy;
+  policy.Observe(0, true, false, false);
+  assert(policy.Evaluate(0, true, Period::Peak, true, true) == Action::None);
+  assert(policy.HasDeferredStart());
+  assert(policy.HasHold());
+  assert(!policy.PausedCharging());
+  assert(policy.BlocksLimitStart(true, Period::OffPeak));
+  assert(policy.Evaluate(Second, true, Period::Unknown, true) == Action::None);
+  assert(policy.Evaluate(60 * Second, true, Period::OffPeak, true) == Action::Wake);
+  assert(policy.Evaluate(61 * Second, true, Period::OffPeak, true) == Action::None);
+  policy.Observe(62 * Second, true, false, false);
+  assert(policy.Evaluate(62 * Second, true, Period::OffPeak, true) == Action::Start);
+  for (int second = 72; second <= 82; second += 10)
+    {
+    policy.Observe(second * Second, true, false, false);
+    assert(policy.Evaluate(second * Second, true, Period::OffPeak, true) == Action::Start);
+    }
+  policy.Observe(92 * Second, true, false, false);
+  assert(policy.Evaluate(92 * Second, true, Period::OffPeak, true) == Action::None);
+  policy.Observe(93 * Second, true, true, false);
+  assert(!policy.HasHold());
+  assert(!policy.BlocksLimitStart(true, Period::OffPeak));
+  }
+
+static void TestDeferredStartGatesAndCancellation()
+  {
+  LeafChargePolicy policy;
+  policy.Observe(0, true, false, false);
+  assert(policy.Evaluate(0, false, Period::Peak, true, true) == Action::None);
+  assert(policy.Evaluate(0, true, Period::OffPeak, true, true) == Action::None);
+  assert(policy.Evaluate(0, true, Period::Unknown, true, true) == Action::None);
+  assert(policy.Evaluate(0, true, Period::Peak, false, true) == Action::None);
+  assert(policy.Evaluate(0, true, Period::Peak, true) == Action::None);
+  assert(!policy.HasHold());
+  assert(policy.Evaluate(0, true, Period::Peak, true, true) == Action::None);
+  assert(policy.HasDeferredStart());
+
+  LeafChargePolicy unplugged = policy;
+  assert(unplugged.Observe(Second, false, false, false));
+  assert(!unplugged.HasHold());
+  assert(unplugged.Evaluate(Second, true, Period::OffPeak, true) == Action::None);
+
+  LeafChargePolicy canceled = policy;
+  canceled.ClearSchedule(); // Option or automatic charge control turned off.
+  assert(!canceled.HasHold());
+  assert(canceled.Evaluate(Second, true, Period::OffPeak, true) == Action::None);
+
+  LeafChargePolicy target_met = policy;
+  assert(target_met.Evaluate(Second, true, Period::Peak, false, true) == Action::None);
+  assert(!target_met.HasHold());
+
+  LeafChargePolicy stopped = policy;
+  stopped.ManualStop();
+  assert(!stopped.HasHold());
+  assert(stopped.Evaluate(Second, true, Period::Peak, true, true) == Action::None);
+  assert(!stopped.HasHold());
+  assert(stopped.Evaluate(Second, true, Period::OffPeak, true) == Action::None);
+
+  LeafChargePolicy overridden = policy;
+  overridden.ManualStart(Second);
+  assert(!overridden.HasHold());
+  assert(overridden.Evaluate(Second, true, Period::Peak, true, true) == Action::None);
+  assert(overridden.Overridden());
+  assert(!overridden.HasHold());
+
+  LeafChargePolicy charging = policy;
+  charging.Observe(Second, true, true, false);
+  assert(!charging.HasHold());
+  assert(charging.Evaluate(Second, true, Period::Peak, true) == Action::Stop);
+  charging.StopRequested();
+  assert(charging.PausedCharging());
+  assert(!charging.HasDeferredStart());
+
+  assert(policy.Evaluate(Second, true, Period::OffPeak, false) == Action::None);
+  assert(!policy.HasHold());
+  }
+
 static void TestDoublePump()
   {
   LeafChargePolicy policy;
@@ -172,6 +251,8 @@ int main()
   TestPeakStopAndResume();
   TestCanceledResume();
   TestManualOverride();
+  TestDeferredStart();
+  TestDeferredStartGatesAndCancellation();
   TestDoublePump();
   TestWakeRetries();
   }

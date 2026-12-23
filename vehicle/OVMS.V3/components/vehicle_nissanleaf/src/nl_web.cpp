@@ -234,6 +234,7 @@ void OvmsVehicleNissanLeaf::WebCfgBattery(PageEntry_t& p, PageContext_t& c)
   //  chgnoteonly        Whether to control charging or not [0/1] (Default: 0)
   bool chgnoteonly;
   bool peakhours = false;
+  bool peak_start_waiting = false;
   const bool peak_charge_supported =
     MyConfig.GetParamValueInt("xnl", "modelyear", DEFAULT_MODEL_YEAR) == PEAK_CHARGE_MODEL_YEAR &&
     !MyConfig.GetParamValueBool("xnl", "ze1", false);
@@ -249,6 +250,7 @@ void OvmsVehicleNissanLeaf::WebCfgBattery(PageEntry_t& p, PageContext_t& c)
     minsoc            = c.getvar("minsoc");
     chgnoteonly       = (c.getvar("chgnoteonly") == "yes");
     peakhours         = (c.getvar("peakhours") == "yes");
+    peak_start_waiting = (c.getvar("peak_start_waiting") == "yes");
 
     // check:
     if (!suffrange.empty()) {
@@ -292,8 +294,10 @@ void OvmsVehicleNissanLeaf::WebCfgBattery(PageEntry_t& p, PageContext_t& c)
       MyConfig.SetParamValue("xnl", "minrange", minrange);
       MyConfig.SetParamValue("xnl", "minsoc", minsoc);
       MyConfig.SetParamValueBool("xnl", "autocharge", !chgnoteonly);
-      if (peak_charge_supported)
+      if (peak_charge_supported) {
         MyConfig.SetParamValueBool("xnl", "peakhours", peakhours);
+        MyConfig.SetParamValueBool("xnl", "peakhours.startwaiting", peak_start_waiting);
+      }
 
       c.head(200);
       c.alert("success", "<p class=\"lead\">Nissan Leaf battery setup saved.</p>");
@@ -318,6 +322,7 @@ void OvmsVehicleNissanLeaf::WebCfgBattery(PageEntry_t& p, PageContext_t& c)
     minsoc = MyConfig.GetParamValue("xnl", "minsoc", "0");
     chgnoteonly = !MyConfig.GetParamValueBool("xnl", "autocharge", true);
     peakhours = MyConfig.GetParamValueBool("xnl", "peakhours", true);
+    peak_start_waiting = MyConfig.GetParamValueBool("xnl", "peakhours.startwaiting", false);
     c.head(200);
   }
 
@@ -359,11 +364,16 @@ void OvmsVehicleNissanLeaf::WebCfgBattery(PageEntry_t& p, PageContext_t& c)
     "<p>Select this if you only want to receive notification when the range or state of charge"
     " is outside your defined parameters. And don't want the charging to be stopped or started automatically.</p>");
 
-  if (peak_charge_supported)
+  if (peak_charge_supported) {
     c.input_checkbox("Pause charging during peak hours", "peakhours", peakhours,
       "<p>Pause AC charging on weekdays from 5 to 9 p.m. in the OVMS time zone. "
       "Start Charge in the app, or plug in, unplug, and plug in again within five seconds "
       "to bypass the schedule and charge limits for this connection.</p>");
+    c.input_checkbox("Start waiting charges after peak hours", "peak_start_waiting", peak_start_waiting,
+      "<p>With peak-hour scheduling and automatic charge control enabled, start an AC charge "
+      "after peak hours if the Leaf was plugged in and waiting during the window. "
+      "Enable this only if OVMS should start charging even when a Leaf charge timer is waiting.</p>");
+  }
 
   c.fieldset_end();
   
