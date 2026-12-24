@@ -55,8 +55,24 @@ Peak-hour charging (2015)
 
 With model year 2015 selected and CAN writes enabled, OVMS pauses AC charging
 from 5:00 p.m. to 9:00 p.m. Monday through Friday. Set the OVMS time zone to your
-local time. At 9:00 p.m. OVMS resumes a charge it paused if the cable is still
+local time. When peak hours end, OVMS resumes a charge it paused if the cable is still
 connected and automatic SOC and range limits allow charging.
+
+For debugging, enable **Override times** in the Leaf battery settings and set
+**Start time** and **End time** in 24-hour local time. For example, 14:02 to
+14:05 pauses charging at 14:02 and allows it to resume at 14:05 every day,
+including weekends. An earlier end time crosses midnight. Save to apply the
+change without rebooting. Clear **Override times** to restore weekday hours.
+The override persists across reboots and requires peak-hour charging to be enabled.
+
+To set the same window from the shell::
+
+  config set xnl peakhours.start 14:02
+  config set xnl peakhours.end 14:05
+  config set xnl peakhours.override yes
+
+Use ``config set xnl peakhours.override no`` to restore weekday hours.
+Missing, invalid or identical times cause the firmware to use weekday hours.
 
 Enable **Start waiting charges after peak hours** in the Leaf battery settings
 to also start a charge that the Leaf reported as plugged in and waiting during

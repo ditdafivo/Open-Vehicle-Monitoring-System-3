@@ -359,6 +359,11 @@ void OvmsVehicleNissanLeaf::ConfigChanged(OvmsConfigParam* param)
   const bool autocharge = MyConfig.GetParamValueBool("xnl", "autocharge", DEFAULT_AUTOCHARGE_ENABLED);
   const bool ze1 = MyConfig.GetParamValueBool("xnl", "ze1", false);
   const bool peak_charge = MyConfig.GetParamValueBool("xnl", "peakhours", model_year == PEAK_CHARGE_MODEL_YEAR);
+  LeafChargePolicy::Schedule schedule;
+  if (MyConfig.GetParamValueBool("xnl", "peakhours.override", false) &&
+      !schedule.SetDaily(MyConfig.GetParamValue("xnl", "peakhours.start", ""),
+                         MyConfig.GetParamValue("xnl", "peakhours.end", "")))
+    ESP_LOGW(TAG, "Invalid peak times, using weekday 17:00-21:00");
   const bool peak_start_waiting = MyConfig.GetParamValueBool("xnl", "peakhours.startwaiting", false);
   cfg_command_wakeup = MyConfig.GetParamValueBool("xnl", "command.wakeup", true);
   {
@@ -368,6 +373,7 @@ void OvmsVehicleNissanLeaf::ConfigChanged(OvmsConfigParam* param)
     cfg_enable_autocharge = autocharge;
     cfg_ze1 = ze1;
     const bool schedule_disabled = cfg_peak_charge && !peak_charge;
+    cfg_peak_schedule = schedule;
     cfg_peak_charge = peak_charge;
     cfg_peak_start_waiting = peak_start_waiting;
     if (!can_write || ze1 || model_year != PEAK_CHARGE_MODEL_YEAR)
@@ -2105,7 +2111,7 @@ void OvmsVehicleNissanLeaf::RemoteCommandTimer()
     return;
   if (m_limit_charge_command && nl_remote_command == START_CHARGING &&
       m_charge_policy.BlocksLimitStart(cfg_peak_charge && cfg_model_year == PEAK_CHARGE_MODEL_YEAR && !cfg_ze1,
-        LeafChargePolicy::LocalPeriod(time(nullptr))))
+        LeafChargePolicy::LocalPeriod(time(nullptr), cfg_peak_schedule)))
     nl_remote_command_ticker = 0;
   ESP_LOGI(TAG, "RemoteCommandTimer %d", nl_remote_command_ticker);
   // if lock or unlock is successful don't repeat command
@@ -2415,7 +2421,7 @@ void OvmsVehicleNissanLeaf::HandleChargePolicy(int64_t now, bool ac_waiting)
     return;
   using Period = LeafChargePolicy::Period;
   using Action = LeafChargePolicy::Action;
-  const Period period = cfg_peak_charge ? LeafChargePolicy::LocalPeriod(time(nullptr)) : Period::Unknown;
+  const Period period = cfg_peak_charge ? LeafChargePolicy::LocalPeriod(time(nullptr), cfg_peak_schedule) : Period::Unknown;
   if (period == Period::OffPeak)
     CancelChargeCommand(STOP_CHARGING, true);
   if (period == Period::Peak && !m_charge_policy.Overridden())
@@ -2473,7 +2479,7 @@ bool OvmsVehicleNissanLeaf::RequestLimitCharge(RemoteCommand command)
     return false;
   if (command == START_CHARGING &&
       m_charge_policy.BlocksLimitStart(cfg_peak_charge && cfg_model_year == PEAK_CHARGE_MODEL_YEAR && !cfg_ze1,
-        LeafChargePolicy::LocalPeriod(time(nullptr))))
+        LeafChargePolicy::LocalPeriod(time(nullptr), cfg_peak_schedule)))
     return false;
   if (RemoteCommandHandler(command) != Success)
     return false;
@@ -2538,7 +2544,7 @@ void OvmsVehicleNissanLeaf::HandleCharging()
       return;
     if (charge_state != "charging" &&
         m_charge_policy.BlocksLimitStart(cfg_peak_charge && cfg_model_year == PEAK_CHARGE_MODEL_YEAR && !cfg_ze1,
-          LeafChargePolicy::LocalPeriod(time(nullptr))))
+          LeafChargePolicy::LocalPeriod(time(nullptr), cfg_peak_schedule)))
       return;
   }
   if (limit_soc > 0 && m_charge_event_reason->AsString() != "range")

@@ -2,6 +2,7 @@
 #define __NL_CHARGE_POLICY_H__
 
 #include <stdint.h>
+#include <string>
 #include <time.h>
 
 class LeafChargePolicy
@@ -11,14 +12,57 @@ class LeafChargePolicy
     enum class Override { None, AppStart, DoublePlug };
     enum class Action { None, Stop, Wake, Start };
 
+    struct Schedule
+      {
+      int start = 17 * 60;
+      int end = 21 * 60;
+      bool daily = false;
+
+      static int Minutes(const std::string& value)
+        {
+        if (value.size() != 5 || value[2] != ':' ||
+            value.find_first_not_of("0123456789") != 2 ||
+            value.find_first_not_of("0123456789", 3) != std::string::npos ||
+            value[3] > '5')
+          return -1;
+        int hour = (value[0] - '0') * 10 + (value[1] - '0');
+        return hour < 24 ? hour * 60 + (value[3] - '0') * 10 + (value[4] - '0') : -1;
+        }
+
+      bool SetDaily(const std::string& from, const std::string& to)
+        {
+        int first = Minutes(from);
+        int last = Minutes(to);
+        if (first < 0 || last < 0 || first == last)
+          {
+          *this = Schedule();
+          return false;
+          }
+        start = first;
+        end = last;
+        daily = true;
+        return true;
+        }
+      };
+
     static Period LocalPeriod(time_t now)
+      {
+      return LocalPeriod(now, Schedule());
+      }
+
+    static Period LocalPeriod(time_t now, const Schedule& schedule)
       {
       // The real-time clock starts at the Unix epoch until OVMS has a time source.
       struct tm local;
       if (now < 1577836800 || !localtime_r(&now, &local))
         return Period::Unknown;
-      return local.tm_wday >= 1 && local.tm_wday <= 5 && local.tm_hour >= 17 && local.tm_hour < 21
-        ? Period::Peak : Period::OffPeak;
+      if (!schedule.daily && (local.tm_wday == 0 || local.tm_wday == 6))
+        return Period::OffPeak;
+      const int minute = local.tm_hour * 60 + local.tm_min;
+      const bool peak = schedule.start < schedule.end
+        ? minute >= schedule.start && minute < schedule.end
+        : minute >= schedule.start || minute < schedule.end;
+      return peak ? Period::Peak : Period::OffPeak;
       }
 
     static bool PlugConnected(uint8_t status)

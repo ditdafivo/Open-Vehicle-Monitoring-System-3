@@ -234,6 +234,8 @@ void OvmsVehicleNissanLeaf::WebCfgBattery(PageEntry_t& p, PageContext_t& c)
   //  chgnoteonly        Whether to control charging or not [0/1] (Default: 0)
   bool chgnoteonly;
   bool peakhours = false;
+  bool peak_override = false;
+  string peak_start, peak_end;
   bool peak_start_waiting = false;
   const bool peak_charge_supported =
     MyConfig.GetParamValueInt("xnl", "modelyear", DEFAULT_MODEL_YEAR) == PEAK_CHARGE_MODEL_YEAR &&
@@ -251,6 +253,15 @@ void OvmsVehicleNissanLeaf::WebCfgBattery(PageEntry_t& p, PageContext_t& c)
     chgnoteonly       = (c.getvar("chgnoteonly") == "yes");
     peakhours         = (c.getvar("peakhours") == "yes");
     peak_start_waiting = (c.getvar("peak_start_waiting") == "yes");
+
+    if (peak_charge_supported) {
+      peak_override = c.getvar("peak_override") == "yes";
+      peak_start = c.getvar("peak_start");
+      peak_end = c.getvar("peak_end");
+      LeafChargePolicy::Schedule schedule;
+      if (!schedule.SetDaily(peak_start, peak_end))
+        error += "<li>Enter distinct peak start and end times in HH:MM format (00:00–23:59).</li>";
+    }
 
     // check:
     if (!suffrange.empty()) {
@@ -296,6 +307,9 @@ void OvmsVehicleNissanLeaf::WebCfgBattery(PageEntry_t& p, PageContext_t& c)
       MyConfig.SetParamValueBool("xnl", "autocharge", !chgnoteonly);
       if (peak_charge_supported) {
         MyConfig.SetParamValueBool("xnl", "peakhours", peakhours);
+        MyConfig.SetParamValue("xnl", "peakhours.start", peak_start);
+        MyConfig.SetParamValue("xnl", "peakhours.end", peak_end);
+        MyConfig.SetParamValueBool("xnl", "peakhours.override", peak_override);
         MyConfig.SetParamValueBool("xnl", "peakhours.startwaiting", peak_start_waiting);
       }
 
@@ -322,6 +336,9 @@ void OvmsVehicleNissanLeaf::WebCfgBattery(PageEntry_t& p, PageContext_t& c)
     minsoc = MyConfig.GetParamValue("xnl", "minsoc", "0");
     chgnoteonly = !MyConfig.GetParamValueBool("xnl", "autocharge", true);
     peakhours = MyConfig.GetParamValueBool("xnl", "peakhours", true);
+    peak_override = MyConfig.GetParamValueBool("xnl", "peakhours.override", false);
+    peak_start = MyConfig.GetParamValue("xnl", "peakhours.start", "17:00");
+    peak_end = MyConfig.GetParamValue("xnl", "peakhours.end", "21:00");
     peak_start_waiting = MyConfig.GetParamValueBool("xnl", "peakhours.startwaiting", false);
     c.head(200);
   }
@@ -369,6 +386,11 @@ void OvmsVehicleNissanLeaf::WebCfgBattery(PageEntry_t& p, PageContext_t& c)
       "<p>Pause AC charging on weekdays from 5 to 9 p.m. in the OVMS time zone. "
       "Start Charge in the app, or plug in, unplug, and plug in again within five seconds "
       "to bypass the schedule and charge limits for this connection.</p>");
+    c.input_checkbox("Override times", "peak_override", peak_override,
+      "<p>Use these times every day, including weekends, in the OVMS time zone. "
+      "Enter 24-hour times (HH:MM). An earlier end time falls on the next day.</p>");
+    c.input("time", "Start time", "peak_start", peak_start.c_str(), "17:00");
+    c.input("time", "End time", "peak_end", peak_end.c_str(), "21:00");
     c.input_checkbox("Start waiting charges after peak hours", "peak_start_waiting", peak_start_waiting,
       "<p>With peak-hour scheduling and automatic charge control enabled, start an AC charge "
       "after peak hours if the Leaf was plugged in and waiting during the window. "

@@ -26,6 +26,32 @@ static void TestSchedule()
   {
   setenv("TZ", "MST7MDT,M3.2.0,M11.1.0", 1);
   tzset();
+  LeafChargePolicy::Schedule schedule;
+  assert(schedule.SetDaily("14:02", "14:05"));
+  assert(LeafChargePolicy::LocalPeriod(0, schedule) == Period::Unknown);
+  auto saturday = [&](int minute, int second) {
+    return LeafChargePolicy::LocalPeriod(LocalTime(12, 26, 14, minute, second), schedule);
+  };
+  LeafChargePolicy policy;
+  policy.Observe(0, true, true, false);
+  assert(policy.Evaluate(0, true, saturday(1, 59), true) == Action::None);
+  assert(policy.Evaluate(Second, true, saturday(2, 0), true) == Action::Stop);
+  policy.StopRequested();
+  policy.Observe(2 * Second, true, false, false);
+  assert(saturday(4, 59) == Period::Peak);
+  assert(policy.Evaluate(181 * Second, true, saturday(5, 0), true) == Action::Wake);
+  policy.Observe(182 * Second, true, false, false);
+  assert(policy.Evaluate(182 * Second, true, saturday(5, 1), true) == Action::Start);
+
+  assert(schedule.SetDaily("23:58", "00:03"));
+  assert(LeafChargePolicy::LocalPeriod(LocalTime(12, 26, 23, 58, 0), schedule) == Period::Peak);
+  assert(LeafChargePolicy::LocalPeriod(LocalTime(12, 27, 0, 0, 0), schedule) == Period::Peak);
+  assert(LeafChargePolicy::LocalPeriod(LocalTime(12, 27, 0, 3, 0), schedule) == Period::OffPeak);
+  for (auto invalid : {"", "1:00", "24:00", "12:60", "17-00", "ab:cd", "21:00"})
+    {
+    assert(!schedule.SetDaily(invalid, "21:00"));
+    assert(!schedule.daily && schedule.start == 17 * 60 && schedule.end == 21 * 60);
+    }
   assert(LeafChargePolicy::LocalPeriod(0) == Period::Unknown);
   assert(LeafChargePolicy::LocalPeriod(LocalTime(12, 21, 16, 59, 59)) == Period::OffPeak);
   assert(LeafChargePolicy::LocalPeriod(LocalTime(12, 21, 17, 0, 0)) == Period::Peak);

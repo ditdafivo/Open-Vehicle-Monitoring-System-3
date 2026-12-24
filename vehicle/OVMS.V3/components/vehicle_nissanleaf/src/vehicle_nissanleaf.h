@@ -268,6 +268,7 @@ class OvmsVehicleNissanLeaf : public OvmsVehicle
     std::atomic<bool> cfg_use_estimated_range {false};
     std::atomic<bool> cfg_command_wakeup {true};
     std::atomic<int> cfg_model_year {DEFAULT_MODEL_YEAR};
+    LeafChargePolicy::Schedule cfg_peak_schedule;
     bool   cfg_peak_charge = false;
     bool   cfg_peak_start_waiting = false;
     bool   cfg_soh_newcar;                              // True if SOH is calculated from new car max ah, false if from BMS
